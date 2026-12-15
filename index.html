@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Staff Leave Dashboard</title>
+<style>
+:root{--bg:#eef1f5;--card:#fff;--ink:#14202e;--mute:#5d6b7c;--line:#d9dfe7;--AL:#1f6feb;--MC:#c2415d;--CTR:#b7791f;--HOSP:#6b4fbb;--ok:#0f766e}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1620;--card:#18222f;--ink:#e8edf3;--mute:#93a1b3;--line:#2a3646;--AL:#5b9bff;--MC:#ff7b95;--CTR:#e2a94a;--HOSP:#a58cff;--ok:#3fc1b4}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:20px 16px 48px}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:flex-end;margin-bottom:16px}
+h1{font-size:24px;margin:0}h2{font-size:16px;margin:0 0 10px}
+.sub{color:var(--mute);font-size:13px}
+button,select,input{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:7px 10px}
+button{cursor:pointer}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--AL);outline-offset:1px}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}.filters input{flex:1;min-width:140px}
+.hero{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.hero .big{font-size:34px;font-weight:700;color:var(--ok);line-height:1.1}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chip{border:1px solid var(--line);border-left:4px solid var(--c,var(--ok));border-radius:6px;padding:6px 10px;font-size:14px}
+.chip small{display:block;color:var(--mute);font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+.stat{background:var(--card);border:1px solid var(--line);border-top:4px solid var(--c);border-radius:6px;padding:10px 12px}
+.stat b{font-size:24px;display:block}.stat span{color:var(--mute);font-size:13px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--mute);font-weight:600}td.n,th.n{text-align:right}
+.bars{display:flex;gap:6px;align-items:flex-end;height:170px;min-width:480px}
+.col{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;font-size:12px;color:var(--mute)}
+.stack{width:100%;display:flex;flex-direction:column-reverse;border-radius:3px 3px 0 0;overflow:hidden}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mute);margin-top:8px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;background:var(--c)}
+.tag{display:inline-block;padding:1px 7px;border-radius:10px;font-size:12px;color:#fff;background:var(--c)}
+.msg{padding:10px 12px;border-radius:6px;border:1px solid var(--MC);margin-bottom:12px;font-size:14px}
+.empty{color:var(--mute)}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <div><h1>Staff leave</h1><div class="sub" id="today"></div></div>
+ <div><span class="sub" id="upd"></span> <button id="reload" type="button">Reload data</button></div>
+</header>
+<div id="errs"></div>
+<div class="filters">
+ <select id="fDept" aria-label="Department"></select>
+ <select id="fYear" aria-label="Year"></select>
+ <select id="fType" aria-label="Leave type"></select>
+ <input id="fName" type="search" placeholder="Search name" aria-label="Search name">
+</div>
+<section class="hero"><div class="sub">On leave today</div><div class="big" id="nToday">–</div><div class="chips" id="todayList"></div></section>
+<div class="grid" id="stats"></div>
+<section class="panel"><h2>Coming up in the next 14 days</h2><div class="wrap" id="upcoming"></div></section>
+<section class="panel"><h2>Days taken per month</h2><div class="wrap"><div class="bars" id="months"></div></div><div class="legend" id="legend"></div></section>
+<section class="panel"><h2>Days taken per person</h2><div class="wrap" id="people"></div></section>
+<section class="panel" id="issuesBox" hidden><h2>Entries to check in the sheet</h2><div class="wrap" id="issues"></div></section>
+</main>
+<script>
+// ---- Settings: add a new department tab here (name + gid from the sheet address bar) ----
+const PUB="2PACX-1vQ4uUfZUJMy_Ujz5Gw40q46IVJtu8FAtKeVnh04479-WPKfX4ctgpAVlQYn7pkLHxec60bIjq862Y9O";
+const TABS=[["TKS","917769610"],["PENTADBIRAN","0"],["PPS","630278728"],["PBD","1728825158"]];
+// ------------------------------------------------------------------------------------------
+const TYPES=["AL","MC","CTR","HOSP"];
+const MON=["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
+const fmt=new Intl.DateTimeFormat("en-GB",{day:"numeric",month:"short",year:"numeric",timeZone:"UTC"});
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const col=t=>`var(--${t})`;
+const now=new Date();
+const TODAY=Math.floor(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())/864e5);
+const D=n=>fmt.format(new Date(n*864e5));
+let DATA=[],ISSUES=[];
+
+function parseCSV(t){const R=[];let r=[],f="",q=false;
+ for(let i=0;i<t.length;i++){const c=t[i];
+  if(q){if(c=='"'){if(t[i+1]=='"'){f+='"';i++}else q=false}else f+=c}
+  else if(c=='"')q=true;else if(c==","){r.push(f);f=""}
+  else if(c=="\n"||c=="\r"){if(c=="\r"&&t[i+1]=="\n")i++;r.push(f);R.push(r);r=[];f=""}else f+=c}
+ r.push(f);R.push(r);return R}
+
+function pDate(s){const m=/^(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})$/.exec((s||"").trim());if(!m)return null;
+ const mo=MON.indexOf(m[2].slice(0,3).toLowerCase());if(mo<0)return null;
+ return Math.floor(Date.UTC(+m[3],mo,+m[1])/864e5)}
+
+function isName(s){s=(s||"").trim();return /^[A-Z][A-Z'’.\-\/ ]+$/.test(s)&&s.includes(" ")&&!/^(CONTOH|CUTI|KELAYAKAN|TOTAL|BIL)/.test(s)}
+
+// Each tab holds several staff side by side. Find every "DARI" header and read the block under it.
+function parseTab(dept,g){const out=[];
+ g.forEach((row,r)=>row.forEach((cell,c)=>{
+  if((cell||"").trim().toUpperCase()!=="DARI"||(g[r][c-1]||"").trim().toUpperCase()!=="BIL")return;
+  let name="";
+  for(let rr=0;rr<r&&!name;rr++)for(let cc=c-1;cc<=c+2;cc++){if(isName(g[rr][cc])){name=g[rr][cc].trim();break}}
+  if(!name)name="(name not found, col "+(c)+")";
+  for(let rr=r+1;rr<g.length;rr++){
+   const a=pDate(g[rr][c]);if(a==null)continue;
+   let b=pDate(g[rr][c+1]);let warn="";
+   if(b==null){b=a}else if(b<a){warn="End date is before start date";b=a}
+   const v=TYPES.map((t,i)=>parseFloat(g[rr][c+2+i])||0);
+   const i=v.findIndex(x=>x>0);
+   if(i<0){ISSUES.push({dept,name,from:a,to:b,msg:"0 days recorded, not counted"});continue}
+   if(warn)ISSUES.push({dept,name,from:a,to:b,msg:warn+" (shown as one day)"});
+   out.push({dept,name,type:TYPES[i],days:v[i],from:a,to:b,half:v[i]%1!==0})}
+ }));
+ return out}
+
+async function load(){
+ DATA=[];ISSUES=[];$("errs").innerHTML="";const failed=[];
+ await Promise.all(TABS.map(async([d,g])=>{
+  try{const res=await fetch(`https://docs.google.com/spreadsheets/d/e/${PUB}/pub?gid=${g}&single=true&output=csv`,{cache:"no-store"});
+   if(!res.ok)throw new Error(res.status);
+   DATA.push(...parseTab(d,parseCSV(await res.text())))}catch(e){failed.push(d)}}));
+ if(failed.length)$("errs").innerHTML=`<div class="msg">Could not load: ${esc(failed.join(", "))}. In Google Sheets, check File → Share → Publish to web is set to the entire document, then reload.</div>`;
+ $("upd").textContent="Updated "+now.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
+ setup();render()}
+
+function setup(){
+ const keep=[$("fDept").value,$("fYear").value,$("fType").value];
+ const depts=[...new Set(TABS.map(t=>t[0]))];
+ const years=[...new Set(DATA.flatMap(e=>[new Date(e.from*864e5).getUTCFullYear()]))].sort();
+ $("fDept").innerHTML='<option value="">All departments</option>'+depts.map(d=>`<option>${esc(d)}</option>`).join("");
+ $("fYear").innerHTML='<option value="">All years</option>'+years.map(y=>`<option>${y}</option>`).join("");
+ $("fType").innerHTML='<option value="">All leave types</option>'+TYPES.map(t=>`<option>${t}</option>`).join("");
+ const cy=String(now.getFullYear());
+ $("fDept").value=keep[0]||"";$("fYear").value=keep[1]!=null&&keep[1]!==""?keep[1]:(years.includes(+cy)?cy:"");$("fType").value=keep[2]||""}
+
+function render(){
+ const d=$("fDept").value,y=$("fYear").value,t=$("fType").value,q=$("fName").value.trim().toLowerCase();
+ const base=DATA.filter(e=>(!d||e.dept===d)&&(!t||e.type===t)&&(!q||e.name.toLowerCase().includes(q)));
+ const inYear=base.filter(e=>!y||new Date(e.from*864e5).getUTCFullYear()==y);
+ $("today").textContent=new Intl.DateTimeFormat("en-GB",{weekday:"long",day:"numeric",month:"long",year:"numeric",timeZone:"UTC"}).format(new Date(TODAY*864e5));
+
+ const on=base.filter(e=>e.from<=TODAY&&TODAY<=e.to);
+ $("nToday").textContent=on.length?`${on.length} ${on.length===1?"person":"people"}`:"Nobody";
+ $("todayList").innerHTML=on.length?on.map(e=>`<div class="chip" style="--c:${col(e.type)}">${esc(e.name)}<small>${esc(e.dept)} · ${e.type}${e.half?" · half day":""}${e.to>e.from?" · until "+D(e.to):""}</small></div>`).join(""):'<span class="empty">No one is on leave today.</span>';
+
+ const tot=Object.fromEntries(TYPES.map(k=>[k,inYear.filter(e=>e.type===k).reduce((s,e)=>s+e.days,0)]));
+ $("stats").innerHTML=TYPES.map(k=>`<div class="stat" style="--c:${col(k)}"><b>${tot[k]}</b><span>${k} days${y?" in "+y:""}</span></div>`).join("");
+
+ const up=base.filter(e=>e.from>TODAY&&e.from<=TODAY+14).sort((a,b)=>a.from-b.from);
+ $("upcoming").innerHTML=up.length?`<table><tr><th>From</th><th>To</th><th>Name</th><th>Dept</th><th>Type</th><th class="n">Days</th></tr>${up.map(e=>`<tr><td>${D(e.from)}</td><td>${D(e.to)}</td><td>${esc(e.name)}</td><td>${esc(e.dept)}</td><td><span class="tag" style="--c:${col(e.type)}">${e.type}</span></td><td class="n">${e.days}</td></tr>`).join("")}</table>`:'<span class="empty">Nothing booked in the next 14 days.</span>';
+
+ const m=Array.from({length:12},()=>({AL:0,MC:0,CTR:0,HOSP:0}));
+ inYear.forEach(e=>{m[new Date(e.from*864e5).getUTCMonth()][e.type]+=e.days});
+ const mx=Math.max(1,...m.map(o=>TYPES.reduce((s,k)=>s+o[k],0)));
+ $("months").innerHTML=m.map((o,i)=>{const s=TYPES.reduce((a,k)=>a+o[k],0);
+  return `<div class="col"><span>${s||""}</span><div class="stack" style="height:${s/mx*130}px">${TYPES.map(k=>o[k]?`<div title="${k}: ${o[k]}" style="height:${o[k]/s*100}%;background:${col(k)}"></div>`:"").join("")}</div>${MON[i][0].toUpperCase()+MON[i].slice(1)}</div>`}).join("");
+ $("legend").innerHTML=TYPES.map(k=>`<span><i class="dot" style="--c:${col(k)}"></i>${k}</span>`).join("");
+
+ const P={};inYear.forEach(e=>{const k=e.dept+"|"+e.name;(P[k]=P[k]||{dept:e.dept,name:e.name,AL:0,MC:0,CTR:0,HOSP:0})[e.type]+=e.days});
+ const rows=Object.values(P).map(p=>({...p,all:TYPES.reduce((s,k)=>s+p[k],0)})).sort((a,b)=>b.all-a.all);
+ $("people").innerHTML=rows.length?`<table><tr><th>Name</th><th>Dept</th>${TYPES.map(k=>`<th class="n">${k}</th>`).join("")}<th class="n">Total</th></tr>${rows.map(p=>`<tr><td>${esc(p.name)}</td><td>${esc(p.dept)}</td>${TYPES.map(k=>`<td class="n">${p[k]||"–"}</td>`).join("")}<td class="n"><b>${p.all}</b></td></tr>`).join("")}</table>`:'<span class="empty">No leave found for these filters.</span>';
+
+ $("issuesBox").hidden=!ISSUES.length;
+ $("issues").innerHTML=ISSUES.length?`<table><tr><th>Name</th><th>Dept</th><th>Dates</th><th>Issue</th></tr>${ISSUES.map(i=>`<tr><td>${esc(i.name)}</td><td>${esc(i.dept)}</td><td>${D(i.from)}${i.to>i.from?" – "+D(i.to):""}</td><td>${esc(i.msg)}</td></tr>`).join("")}</table>`:""}
+
+["fDept","fYear","fType"].forEach(i=>$(i).addEventListener("change",render));
+$("fName").addEventListener("input",render);
+$("reload").addEventListener("click",load);
+load();
+</script>
+</body>
+</html>
